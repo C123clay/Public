@@ -1,0 +1,23 @@
+# Ignore unnecessary files and directories
+.git/
+node_modules/
+*.pyc
+*.pyo
+__pycache__/
+.env/
+*.log
+*.sqlite3
+
+# Ignore virtual environments
+venv/
+
+# Ignore Docker files
+Dockerfile
+docker-compose.yml
+
+# Ignore version control files
+.gitignore
+
+# Ignore other unnecessary files
+.DS_Store
+

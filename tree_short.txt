@@ -1,0 +1,75 @@
+.
+|-- .Dockerignore
+|-- .env
+|-- .env.example
+|-- .flake8
+|-- .git
+|   |-- COMMIT_EDITMSG
+|   |-- FETCH_HEAD
+|   |-- HEAD
+|   |-- ORIG_HEAD
+|   |-- config
+|   |-- description
+|   |-- hooks
+|   |-- index
+|   |-- info
+|   |-- logs
+|   |-- objects
+|   |-- packed-refs
+|   `-- refs
+|-- .github
+|   `-- workflows
+|-- .gitignore
+|-- .letsencryptacme.json
+|-- .pytest_cache
+|   |-- .gitignore
+|   |-- CACHEDIR.TAG
+|   |-- README.md
+|   `-- v
+|-- Dockerfile
+|-- Grafana
+|-- Prometheus
+|-- Scripts
+|   |-- .gitattributes
+|   |-- after_install.ps1
+|   |-- before_install.ps1
+|   |-- start_application.ps1
+|   `-- validate_service.ps1
+|-- app
+|   `-- tests.txt
+|-- appspec.yml
+|-- check_stack.sh
+|-- config
+|   |-- loki
+|   `-- promtail
+|-- d1
+|   |-- __init__.py
+|   |-- __pycache__
+|   |-- asgi.py
+|   |-- settings.py
+|   |-- test_dummy.py
+|   |-- tradingbot
+|   |-- urls.py
+|   `-- wsgi.py
+|-- db.sqlite3
+|-- docker-compose.yml
+|-- docker-compose.yml.bak
+|-- github-deploy-key
+|-- github-deploy-key.pub
+|-- letsencrypt
+|   `-- acme.json
+|-- letsencrypt.bak
+|   `-- acme.json
+|-- manage.py
+|-- prometheus.yml
+|-- requirements.txt
+|-- tree_output.txt
+|-- tree_short.txt
+`-- venv
+    |-- .gitignore
+    |-- Include
+    |-- Lib
+    |-- Scripts
+    `-- pyvenv.cfg
+
+26 directories, 46 files

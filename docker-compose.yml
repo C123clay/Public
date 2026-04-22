@@ -1,0 +1,405 @@
+x-global-env: &global-env
+  env_file:
+    - .env.local
+    - .env.core
+
+networks:
+  traefik-net:
+    driver: bridge
+  internal:
+    driver: bridge
+
+volumes:
+  pgdata:
+  portainer_data:
+  grafana_data:
+  letsencrypt:
+  pgadmin_data:
+  n8n_data:
+  loki_data:
+  prometheus_data:
+
+services:
+
+  #############################################################
+  # 1. POSTGRES (ROOT)
+  #############################################################
+  postgres:
+    image: postgres:15.6
+    container_name: postgres
+    restart: unless-stopped
+    <<: *global-env
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  #############################################################
+  # 2. TRAEFIK
+  #############################################################
+  traefik:
+    image: traefik:v2.11.2
+    container_name: traefik
+    restart: unless-stopped
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+    command:
+      - "--api.dashboard=true"
+      - "--api.insecure=false"
+
+      - "--entrypoints.web.address=:80"
+      - "--entrypoints.websecure.address=:443"
+      - "--entrypoints.traefik.address=:8080"
+
+      - "--entrypoints.metrics.address=:8082"
+      - "--metrics.prometheus=true"
+      - "--metrics.prometheus.entrypoint=metrics"
+
+      - "--ping=true"
+      - "--ping.entrypoint=traefik"
+
+      - "--certificatesresolvers.le.acme.email=${LE_EMAIL}"
+      - "--certificatesresolvers.le.acme.storage=/letsencrypt/acme.json"
+      - "--certificatesresolvers.le.acme.httpchallenge=true"
+      - "--certificatesresolvers.le.acme.httpchallenge.entrypoint=web"
+
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - --accesslog=true
+      - --accesslog.format=json
+      - --accesslog.fields.defaultmode=keep
+      - --accesslog.fields.headers.defaultmode=drop
+      - --accesslog.fields.headers.names.User-Agent=keep
+      - --accesslog.fields.headers.names.X-Forwarded-For=keep
+    ports:
+      - "80:80"
+      - "443:443"
+      - "8080:8080"
+      - "8082:8082"
+
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./letsencrypt:/letsencrypt
+
+    networks:
+      - traefik-net
+      - internal
+
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.traefik.rule=Host(`traefik.dai.software`)"
+      - "traefik.http.routers.traefik.entrypoints=websecure"
+      - "traefik.http.routers.traefik.tls.certresolver=le"
+      - "traefik.http.routers.traefik.service=api@internal"
+
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q http://localhost:8080/ping || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  #############################################################
+  # 3. MYAPP
+  #############################################################
+  myapp:
+    image: cdocking/dai-app:7390922   # ✅ PIN THIS, NOT :latest
+    container_name: myapp
+    restart: unless-stopped
+    <<: *global-env
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      traefik:
+        condition: service_healthy
+
+    networks:
+      - traefik-net
+      - internal
+
+    # DEV MODE: live code mount (remove this in production)
+    volumes:
+      - .:/app
+
+    expose:
+      - "8000"
+
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=traefik-net"
+
+      # =========================
+      # NORMAL APP ROUTES (everything except /trade/*)
+      # =========================
+      - "traefik.http.routers.myapp.rule=Host(`myapp.dai.software`) && !PathPrefix(`/trade`)"
+      - "traefik.http.routers.myapp.entrypoints=websecure"
+      - "traefik.http.routers.myapp.tls.certresolver=le"
+      - "traefik.http.routers.myapp.service=myapp-svc"
+      - "traefik.http.services.myapp-svc.loadbalancer.server.port=8000"
+
+      # =========================
+      # TRADE / WEBHOOK ROUTES (ALL /trade/*)
+      # =========================
+      - "traefik.http.routers.myapp-webhook.rule=Host(`myapp.dai.software`) && PathPrefix(`/trade`)"
+      - "traefik.http.routers.myapp-webhook.entrypoints=websecure"
+      - "traefik.http.routers.myapp-webhook.tls.certresolver=le"
+      - "traefik.http.routers.myapp-webhook.service=myapp-webhook-svc"
+      - "traefik.http.services.myapp-webhook-svc.loadbalancer.server.port=8000"
+
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:8000/health/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  #############################################################
+  # 4. PGADMIN
+  #############################################################
+  pgadmin:
+    image: dpage/pgadmin4:9.10
+    container_name: pgadmin
+    restart: unless-stopped
+    <<: *global-env
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      traefik:
+        condition: service_started
+
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD}
+
+    expose:
+      - "80"
+
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+
+    networks:
+      - traefik-net
+      - internal
+
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.pgadmin.rule=Host(`pgadmin.dai.software`)"
+      - "traefik.http.routers.pgadmin.entrypoints=websecure"
+      - "traefik.http.routers.pgadmin.tls.certresolver=le"
+      - "traefik.http.services.pgadmin.loadbalancer.server.port=80"
+
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost/misc/ping || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  #############################################################
+  # 5. GRAFANA
+  #############################################################
+  grafana:
+    image: grafana/grafana:12.3.0
+    container_name: grafana
+    restart: unless-stopped
+    <<: *global-env
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      traefik:
+        condition: service_started
+
+    expose:
+      - "3000"
+
+    volumes:
+      - grafana_data:/var/lib/grafana
+
+    networks:
+      - traefik-net
+      - internal
+
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.grafana.rule=Host(`grafana.dai.software`)"
+      - "traefik.http.routers.grafana.entrypoints=websecure"
+      - "traefik.http.routers.grafana.tls.certresolver=le"
+      - "traefik.http.services.grafana.loadbalancer.server.port=3000"
+
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q http://localhost:3000/api/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  #############################################################
+  # 6. PROMETHEUS
+  #############################################################
+  prometheus:
+    image: prom/prometheus:v3.7.3
+    container_name: prometheus
+    restart: unless-stopped
+    <<: *global-env
+
+    depends_on:
+      grafana:
+        condition: service_started
+      traefik:
+        condition: service_started
+
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+
+    expose:
+      - "9090"
+
+    networks:
+      - traefik-net
+      - internal
+
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.prometheus.rule=Host(`prometheus.dai.software`)"
+      - "traefik.http.routers.prometheus.entrypoints=websecure"
+      - "traefik.http.routers.prometheus.tls.certresolver=le"
+      - "traefik.http.services.prometheus.loadbalancer.server.port=9090"
+
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q http://localhost:9090/-/healthy || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  #############################################################
+  # 7. N8N (POSTGRES FORCED)
+  #############################################################
+  n8n:
+    image: n8nio/n8n:1.73.0   # ✅ PINNED
+    container_name: n8n
+    restart: unless-stopped
+    <<: *global-env
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      traefik:
+        condition: service_healthy
+
+    environment:
+      N8N_HOST: n8n.dai.software
+      N8N_PORT: 5678
+      N8N_PROTOCOL: https
+      WEBHOOK_URL: https://n8n.dai.software/
+
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: postgres
+      DB_POSTGRESDB_PORT: 5432
+      DB_POSTGRESDB_DATABASE: ${POSTGRES_DB}
+      DB_POSTGRESDB_USER: ${POSTGRES_USER}
+      DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD}
+
+      TZ: America/Chicago
+      N8N_TRUSTED_PROXIES: "*"
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+
+    expose:
+      - "5678"
+
+    volumes:
+      - n8n_data:/home/node/.n8n
+
+    networks:
+      - traefik-net
+      - internal
+
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.n8n.rule=Host(`n8n.dai.software`)"
+      - "traefik.http.routers.n8n.entrypoints=websecure"
+      - "traefik.http.routers.n8n.tls.certresolver=le"
+      - "traefik.http.services.n8n.loadbalancer.server.port=5678"
+
+  #############################################################
+  # 8. LOKI (FIXED HEALTHCHECK)
+  #############################################################
+  loki:
+    image: grafana/loki:2.9.0
+    container_name: loki
+    restart: unless-stopped
+    command: -config.file=/etc/loki/loki-config.yml
+    volumes:
+      - ./config/loki/loki-config.yml:/etc/loki/loki-config.yml
+      - loki_data:/loki
+    networks:
+      - internal
+    expose:
+      - "3100"
+
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q http://localhost:3100/metrics || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  #############################################################
+  # 9. PROMTAIL
+  #############################################################
+  promtail:
+    image: grafana/promtail:2.9.0
+    container_name: promtail
+    restart: unless-stopped
+    command: [ "--config.file=/etc/promtail/config.yml" ]
+    volumes:
+      - ./config/promtail/promtail-config.yml:/etc/promtail/config.yml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /tmp/promtail-pos:/tmp
+    networks:
+      - internal
+
+  #############################################################
+  # 10. CADVISOR
+  #############################################################
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    container_name: cadvisor
+    restart: unless-stopped
+    networks:
+      - internal
+    ports:
+      - "8081:8080"
+
+  #############################################################
+  # 11. NODE-EXPORTER
+  #############################################################
+  node-exporter:
+    image: prom/node-exporter:v1.7.0
+    container_name: node-exporter
+    restart: unless-stopped
+    networks:
+      - internal
+    ports:
+      - "9100:9100"
+
+  #############################################################
+  # 12. WATCHTOWER
+  #############################################################
+  watchtower:
+    image: containrrr/watchtower:1.6.0
+    container_name: watchtower
+    restart: unless-stopped
+    <<: *global-env
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock

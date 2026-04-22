@@ -1,0 +1,20 @@
+version: 0.0
+os: windows
+files:
+  - source: /
+    destination: C:\users\user\myapp
+
+hooks:
+  BeforeInstall:
+    - location: scripts/before_install.ps1
+      timeout: 300
+  AfterInstall:
+    - location: scripts/after_install.ps1
+      timeout: 300
+  ApplicationStart:
+    - location: scripts/start_application.ps1
+      timeout: 300
+  ValidateService:
+    - location: scripts/validate_service.ps1
+      timeout: 300
+

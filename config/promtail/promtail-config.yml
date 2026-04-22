@@ -1,0 +1,52 @@
+
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+
+positions:
+  filename: /tmp/positions.yaml
+
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+
+scrape_configs:
+  - job_name: docker
+    static_configs:
+      - targets: [localhost]
+        labels:
+          job: docker
+          __path__: /var/lib/docker/containers/*/*-json.log
+
+    pipeline_stages:
+      # --- Extract Docker metadata (CRITICAL, missing in your config) ---
+      - docker: {}
+
+      # 1 — Extract outer Docker JSON fields
+      - json:
+          expressions:
+            log: log
+            stream: stream
+            docker_ts: time
+
+      # 2 — Parse inner Django JSON (structured logs)
+      - json:
+          source: log
+          expressions:
+            msg_time: time
+            msg_level: level
+            msg_logger: logger
+            msg_message: message
+
+      # 3 — Apply labels for searching
+      - labels:
+          stream:
+          msg_level:
+          msg_logger:
+          container:
+          compose_service:
+          image:
+
+      # 4 — Override Loki timestamp with Django timestamp
+      - timestamp:
+          source: msg_time
+          format: "2006-01-02 15:04:05,000"

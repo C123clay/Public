@@ -1,0 +1,47 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environment
+venv/
+
+# Django-related
+*.log
+*.pot
+*.pyc
+db.sqlite3
+/staticfiles/
+.DS_Store
+
+# Environment variables
+.env
+.env.local
+.env.core
+.env.previous
+.env.local.bak
+
+# IDE-specific files
+.vscode/
+.idea/
+*.swp
+
+# Test coverage
+.coverage
+.tox/
+.pytest_cache/
+
+# Packages
+*.egg
+*.egg-info/
+dist/
+build/
+
+# NEVER commit private keys
+github-deploy-key
+github-deploy-key.pub
+myapp-deploy-key
+myapp-deploy-key.pub
+*.pem
+*.key
+*.pub
